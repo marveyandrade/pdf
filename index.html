@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Ordenar Etiquetas Melhor Envio</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+  :root {
+    --bg: #faf9f7;
+    --card: #ffffff;
+    --border: #e5e1db;
+    --text: #2b2926;
+    --muted: #7a746b;
+    --accent: #c15f3c;
+    --accent-dark: #a24d2f;
+    --ok: #3d7a4f;
+    --warn: #b8862e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 16px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    display: flex;
+    justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 640px; }
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0 0 4px;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 0 0 24px;
+    line-height: 1.5;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 16px;
+  }
+  .drop {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 32px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.drag {
+    border-color: var(--accent);
+    background: #fdf5f1;
+  }
+  .drop p { margin: 0; font-size: 14px; color: var(--muted); }
+  .drop strong { color: var(--text); }
+  input[type=file] { display: none; }
+  .filename {
+    margin-top: 12px;
+    font-size: 13px;
+    color: var(--text);
+    font-weight: 500;
+  }
+  button.primary {
+    width: 100%;
+    margin-top: 16px;
+    padding: 11px 16px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  button.primary:hover { background: var(--accent-dark); }
+  button.primary:disabled {
+    background: #d8d3cb;
+    cursor: not-allowed;
+  }
+  .status {
+    font-size: 13px;
+    margin-top: 12px;
+    line-height: 1.6;
+  }
+  .status .ok { color: var(--ok); }
+  .status .warn { color: var(--warn); }
+  .status .err { color: var(--accent-dark); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    margin-top: 8px;
+  }
+  th, td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .order-list {
+    max-height: 220px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .hidden { display: none; }
+  .download-btn {
+    display: block;
+    text-align: center;
+    width: 100%;
+    margin-top: 16px;
+    padding: 11px 16px;
+    background: var(--ok);
+    color: #fff;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .download-btn:hover { opacity: 0.92; }
+  .footnote {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 20px;
+    text-align: center;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Ordenar etiquetas por número do pedido</h1>
+  <p class="sub">Envie o PDF exportado do Melhor Envio. As etiquetas serão reordenadas em ordem crescente pelo número do pedido (#000), mantendo cada etiqueta junto com sua DACE correspondente. Tudo roda no seu navegador — o arquivo não é enviado a nenhum servidor.</p>
+
+  <div class="card">
+    <div class="drop" id="drop">
+      <p><strong>Clique para escolher um PDF</strong><br>ou arraste o arquivo aqui</p>
+      <div class="filename" id="filename"></div>
+    </div>
+    <input type="file" id="fileInput" accept="application/pdf">
+    <button class="primary" id="processBtn" disabled>Processar PDF</button>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <div id="resultSummary"></div>
+    <div class="order-list">
+      <table>
+        <thead><tr><th>#</th><th>Pedido</th><th>Página original</th></tr></thead>
+        <tbody id="orderTableBody"></tbody>
+      </table>
+    </div>
+    <a class="download-btn hidden" id="downloadBtn">Baixar PDF ordenado</a>
+  </div>
+
+  <p class="footnote">Detecta páginas de etiqueta pelo padrão "#1234" e páginas de DACE (declaração aduaneira) pelo cabeçalho "DACE RESUMIDA". Se o número de etiquetas for igual ao de páginas DACE, cada uma é pareada pela posição original.</p>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const { PDFDocument } = PDFLib;
+
+const drop = document.getElementById('drop');
+const fileInput = document.getElementById('fileInput');
+const filenameEl = document.getElementById('filename');
+const processBtn = document.getElementById('processBtn');
+const statusEl = document.getElementById('status');
+const resultCard = document.getElementById('resultCard');
+const resultSummary = document.getElementById('resultSummary');
+const orderTableBody = document.getElementById('orderTableBody');
+const downloadBtn = document.getElementById('downloadBtn');
+
+let currentFile = null;
+
+drop.addEventListener('click', () => fileInput.click());
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  drop.classList.remove('drag');
+  if (e.dataTransfer.files.length) {
+    fileInput.files = e.dataTransfer.files;
+    handleFileSelected();
+  }
+});
+fileInput.addEventListener('change', handleFileSelected);
+
+function handleFileSelected() {
+  const f = fileInput.files[0];
+  if (!f) return;
+  currentFile = f;
+  filenameEl.textContent = f.name;
+  processBtn.disabled = false;
+  statusEl.innerHTML = '';
+  resultCard.classList.add('hidden');
+  downloadBtn.classList.add('hidden');
+}
+
+processBtn.addEventListener('click', async () => {
+  if (!currentFile) return;
+  processBtn.disabled = true;
+  statusEl.innerHTML = 'Lendo o PDF...';
+  resultCard.classList.add('hidden');
+
+  try {
+    const arrayBuffer = await currentFile.arrayBuffer();
+    const bytesForPdfjs = new Uint8Array(arrayBuffer.slice(0));
+    const bytesForPdfLib = new Uint8Array(arrayBuffer.slice(0));
+
+    const loadingTask = pdfjsLib.getDocument({ data: bytesForPdfjs });
+    const pdfDoc = await loadingTask.promise;
+    const numPages = pdfDoc.numPages;
+
+    statusEl.innerHTML = `Lendo texto de ${numPages} páginas...`;
+
+    const pageInfo = []; // { index, text, orderNum, isDace }
+    for (let i = 0; i < numPages; i++) {
+      const page = await pdfDoc.getPage(i + 1);
+      const content = await page.getTextContent();
+      const text = content.items.map(it => it.str).join('\n');
+      const trimmed = text.trim();
+      const match = text.match(/#(\d{1,6})/);
+      const isDace = /^DACE/i.test(trimmed) || /DECLARA[ÇC][ÃA]O AUXILIAR/i.test(trimmed.slice(0, 80));
+      pageInfo.push({
+        index: i,
+        orderNum: (match && !isDace) ? parseInt(match[1], 10) : null,
+        isDace
+      });
+    }
+
+    const labelPages = pageInfo.filter(p => p.orderNum !== null);
+    const otherPages = pageInfo.filter(p => p.orderNum === null);
+
+    if (labelPages.length === 0) {
+      statusEl.innerHTML = '<span class="err">Nenhuma etiqueta com número de pedido ("#1234") foi encontrada neste PDF.</span>';
+      processBtn.disabled = false;
+      return;
+    }
+
+    // Sort labels ascending by order number, keep stable original order for ties
+    const sortedLabels = [...labelPages].sort((a, b) => a.orderNum - b.orderNum);
+
+    let paired = false;
+    let finalIndices = [];
+    let warnings = [];
+
+    if (otherPages.length === labelPages.length) {
+      // Pair by relative position: k-th label (in original doc order) <-> k-th other page
+      paired = true;
+      const labelPosition = new Map(); // pageIndex -> position among labelPages (original order)
+      labelPages.forEach((p, k) => labelPosition.set(p.index, k));
+      sortedLabels.forEach(lp => {
+        const k = labelPosition.get(lp.index);
+        const pairIdx = otherPages[k].index;
+        finalIndices.push(lp.index, pairIdx);
+      });
+    } else {
+      sortedLabels.forEach(lp => finalIndices.push(lp.index));
+      otherPages.forEach(op => finalIndices.push(op.index));
+      if (otherPages.length > 0) {
+        warnings.push(`Aviso: encontradas ${labelPages.length} etiquetas e ${otherPages.length} páginas extras — não foi possível parear automaticamente. As páginas extras foram anexadas ao final, na ordem original.`);
+      }
+    }
+
+    // Build new PDF preserving original page content (vector, not rasterized)
+    statusEl.innerHTML = 'Montando o PDF ordenado...';
+    const srcDoc = await PDFDocument.load(bytesForPdfLib);
+    const newDoc = await PDFDocument.create();
+    const copiedPages = await newDoc.copyPages(srcDoc, finalIndices);
+    copiedPages.forEach(p => newDoc.addPage(p));
+    const outBytes = await newDoc.save();
+
+    const blob = new Blob([outBytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const baseName = currentFile.name.replace(/\.pdf$/i, '');
+    downloadBtn.href = url;
+    downloadBtn.download = `${baseName} - ordenado.pdf`;
+    downloadBtn.classList.remove('hidden');
+
+    orderTableBody.innerHTML = sortedLabels.map((lp, i) =>
+      `<tr><td>${i + 1}</td><td>#${lp.orderNum}</td><td>${lp.index + 1}</td></tr>`
+    ).join('');
+
+    resultSummary.innerHTML = `
+      <div class="status">
+        <span class="ok">${sortedLabels.length} etiquetas ordenadas com sucesso.</span>
+        ${paired ? '<br><span class="ok">Cada etiqueta pareada com sua DACE correspondente.</span>' : ''}
+        ${warnings.map(w => `<br><span class="warn">${w}</span>`).join('')}
+      </div>`;
+    resultCard.classList.remove('hidden');
+    statusEl.innerHTML = '';
+  } catch (err) {
+    console.error(err);
+    statusEl.innerHTML = `<span class="err">Erro ao processar o PDF: ${err.message}</span>`;
+  } finally {
+    processBtn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
